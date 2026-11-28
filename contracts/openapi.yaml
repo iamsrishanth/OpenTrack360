@@ -162,7 +162,7 @@ paths:
               type: object
               required: [refreshToken]
               properties:
-                refreshToken: { type: string, minLength: 20 }
+                refreshToken: { type: string, minLength: 1, maxLength: 4096, writeOnly: true, description: Opaque token issued by the configured auth provider; clients must not parse it. }
       responses:
         '200':
           description: Current refresh session revoked
@@ -2218,7 +2218,7 @@ components:
       additionalProperties: false
       required: [refreshToken]
       properties:
-        refreshToken: { type: string, minLength: 20, maxLength: 4096, writeOnly: true }
+        refreshToken: { type: string, minLength: 1, maxLength: 4096, writeOnly: true, description: Opaque token issued by the configured auth provider; clients must not parse it. }
         clientId: { type: string, minLength: 1, maxLength: 128, description: Required for a Supabase OAuth session. Omit for a username/password session. }
     OAuthCodeExchangeRequest:
       type: object

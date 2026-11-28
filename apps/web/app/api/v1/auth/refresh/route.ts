@@ -1,6 +1,7 @@
 import { apiError, getAdminSupabase, getPublicSupabase, parseJsonObject } from "@/src/server/auth/supabase";
 import { jwtIssuedAt, jwtOAuthClientId, jwtSessionId } from "@/src/server/auth/member";
 import { configuredOAuthClientId } from "@/src/server/auth/oauth";
+import { isBoundedRefreshToken } from "@/src/server/auth/refresh-token";
 
 async function refreshOAuthSession(refreshToken: string, clientId: string): Promise<Response> {
   const expectedClientId = configuredOAuthClientId();
@@ -61,7 +62,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const body = await parseJsonObject(request);
     const refreshToken = typeof body?.refreshToken === "string" ? body.refreshToken : "";
-    if (refreshToken.length < 20 || refreshToken.length > 4096) return apiError(401, "unauthorized", "Unauthorized");
+    if (!isBoundedRefreshToken(refreshToken)) return apiError(401, "unauthorized", "Unauthorized");
     if (body?.clientId !== undefined && typeof body.clientId !== "string") return apiError(400, "invalid_request", "Invalid refresh request");
     if (typeof body?.clientId === "string") {
       if (body.clientId.length < 1 || body.clientId.length > 128) return apiError(400, "invalid_request", "Invalid refresh request");
