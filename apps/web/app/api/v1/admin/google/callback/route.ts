@@ -18,6 +18,22 @@ const NO_STORE_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 };
 
+type CallbackFailureReason =
+  | "supabase_configuration_missing"
+  | "supabase_code_exchange_failed"
+  | "supabase_session_claims_invalid"
+  | "supabase_user_verification_failed"
+  | "google_admin_identity_not_authorized"
+  | "admin_session_registration_rejected"
+  | "unexpected_failure";
+
+function logCallbackFailure(reason: CallbackFailureReason, upstreamStatus?: number): void {
+  console.warn("admin_google_callback_failed", {
+    reason,
+    ...(upstreamStatus === undefined ? {} : { upstreamStatus }),
+  });
+}
+
 function clearPendingCookie(): string {
   const secure = process.env.NODE_ENV === "production";
   return `${ADMIN_GOOGLE_PKCE_COOKIE}=; Path=${ADMIN_GOOGLE_CALLBACK_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
@@ -27,7 +43,11 @@ function adminCookie(name: string, value: string, maxAge: number): string {
   return `${name}=${encodeURIComponent(value)}; Path=${ADMIN_COOKIE_PATH}; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Strict`;
 }
 
-function failedRedirect(request: Request): Response {
+function failedRedirect(
+  request: Request,
+  failure?: { reason: CallbackFailureReason; upstreamStatus?: number },
+): Response {
+  if (failure) logCallbackFailure(failure.reason, failure.upstreamStatus);
   const requestUrl = new URL(request.url);
   const origin = requestUrl.origin === OPEN_TRACK_PRODUCTION_ORIGIN || isAllowedAdminGoogleOrigin(requestUrl.origin)
     ? requestUrl.origin
@@ -56,7 +76,9 @@ export async function GET(request: Request): Promise<Response> {
 
   const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/$/, "");
   const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY?.trim();
-  if (!supabaseUrl || !publishableKey) return failedRedirect(request);
+  if (!supabaseUrl || !publishableKey) {
+    return failedRedirect(request, { reason: "supabase_configuration_missing" });
+  }
 
   try {
     const tokenResponse = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=pkce`, {
@@ -75,19 +97,28 @@ export async function GET(request: Request): Promise<Response> {
     const refreshToken = typeof token?.refresh_token === "string" ? token.refresh_token : "";
     if (!tokenResponse.ok || !accessToken || accessToken.length > 16384 || !refreshToken || refreshToken.length > 4096 ||
         typeof token?.token_type !== "string" || token.token_type.toLowerCase() !== "bearer") {
-      return failedRedirect(request);
+      return failedRedirect(request, {
+        reason: "supabase_code_exchange_failed",
+        upstreamStatus: tokenResponse.status,
+      });
     }
 
     const sessionId = jwtSessionId(accessToken);
     const issuedAt = jwtIssuedAt(accessToken);
-    if (!sessionId || issuedAt === null) return failedRedirect(request);
+    if (!sessionId || issuedAt === null) {
+      return failedRedirect(request, { reason: "supabase_session_claims_invalid" });
+    }
 
     const admin = getAdminSupabase();
     const { data: userResult, error: userError } = await admin.auth.getUser(accessToken);
     const user = userResult?.user;
-    if (userError || !user || jwtSubject(accessToken) !== user.id || !isAuthorizedGoogleAdminIdentity(user)) {
+    if (userError || !user || jwtSubject(accessToken) !== user.id) {
       await admin.auth.admin.signOut(accessToken, "local").catch(() => undefined);
-      return failedRedirect(request);
+      return failedRedirect(request, { reason: "supabase_user_verification_failed" });
+    }
+    if (!isAuthorizedGoogleAdminIdentity(user)) {
+      await admin.auth.admin.signOut(accessToken, "local").catch(() => undefined);
+      return failedRedirect(request, { reason: "google_admin_identity_not_authorized" });
     }
 
     const { data: registered, error: registerError } = await admin.rpc("opentrack_register_oauth_session", {
@@ -99,7 +130,7 @@ export async function GET(request: Request): Promise<Response> {
     if (registerError || member?.allowed !== true || member.isPlatformAdmin !== true ||
         member.adminAuthMethod !== "google" || member.mustRotatePassword === true) {
       await admin.auth.admin.signOut(accessToken, "local").catch(() => undefined);
-      return failedRedirect(request);
+      return failedRedirect(request, { reason: "admin_session_registration_rejected" });
     }
 
     const expiresIn = typeof token.expires_in === "number" && Number.isSafeInteger(token.expires_in) && token.expires_in > 0
@@ -112,8 +143,9 @@ export async function GET(request: Request): Promise<Response> {
     response.headers.append("Set-Cookie", clearPendingCookie());
     response.headers.append("Set-Cookie", adminCookie("ot_admin_access", accessToken, expiresIn));
     response.headers.append("Set-Cookie", adminCookie("ot_admin_refresh", refreshToken, 30 * 24 * 60 * 60));
+    console.info("admin_google_callback_succeeded");
     return response;
   } catch {
-    return failedRedirect(request);
+    return failedRedirect(request, { reason: "unexpected_failure" });
   }
 }
