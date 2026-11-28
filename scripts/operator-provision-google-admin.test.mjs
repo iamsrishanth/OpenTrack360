@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildOperatorSql,
+  buildGoogleAdminDbQueryArgs,
   extractJsonObject,
   googleAdminRequestId,
   googleAdminUsername,
@@ -10,6 +11,7 @@ import {
   localSecretMatchesLatestServerKey,
   normalizeGoogleEmail,
   parseArguments,
+  PROJECT_REF,
 } from "./operator-provision-google-admin.mjs";
 
 test("Google admin identity normalizes email and derives a constrained username", () => {
@@ -50,6 +52,15 @@ test("operator SQL calls only the postgres-scoped Google grant function", () => 
     email: "admin@example.com",
     username: "other.admin",
   }), /outside the requested project scope/);
+});
+
+test("Google admin database command pins the production project and requests JSON output", () => {
+  const sqlPath = "C:\\private\\google-admin-request.sql";
+  assert.deepEqual(buildGoogleAdminDbQueryArgs(sqlPath), [
+    "db", "query", `--remote=${PROJECT_REF}`, "--yes", "--output-format", "json", "--file", sqlPath,
+  ]);
+  assert.throws(() => buildGoogleAdminDbQueryArgs(sqlPath, "another-project"), /exact production project/);
+  assert.throws(() => buildGoogleAdminDbQueryArgs("relative.sql"), /private SQL file/);
 });
 
 test("provisioner accepts only a request-scoped or verified Google identity", () => {
