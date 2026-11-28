@@ -35,7 +35,7 @@ The Google path uses Authorization Code with PKCE (`S256`). The website accepts 
    SUPABASE_SECRET_KEY
    ```
 
-The `/admin` page shows **Continue with Google** only when Supabase reports that Google is enabled and the allowlist variable is configured. Production callbacks are disabled on Vercel Preview deployments.
+The `/admin` page shows **Continue with Google** when the exact admin email allowlist and Supabase Auth URL are configured. Supabase's public settings response does not reliably report the configured Google provider, so the app does not use that response as the switch. The sign-in link goes directly to Supabase Auth; if Google is disabled there, Supabase rejects the authorization request. Production callbacks are disabled on Vercel Preview deployments.
 
 ## Owner-only account provisioning
 

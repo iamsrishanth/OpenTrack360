@@ -42,15 +42,6 @@ export function isAuthorizedGoogleAdminIdentity(
   );
 }
 
-export function googleProviderEnabledInSettings(settings: unknown): boolean {
-  if (!settings || typeof settings !== "object" || Array.isArray(settings)) return false;
-  const external = (settings as Record<string, unknown>).external;
-  if (!external || typeof external !== "object" || Array.isArray(external)) return false;
-  const google = (external as Record<string, unknown>).google;
-  return !!google && typeof google === "object" && !Array.isArray(google) &&
-    (google as Record<string, unknown>).enabled === true;
-}
-
 export function isAllowedAdminGoogleOrigin(origin: string, environment = process.env): boolean {
   if (origin === OPEN_TRACK_PRODUCTION_ORIGIN) {
     return environment.NODE_ENV !== "production" || environment.VERCEL_ENV === "production";
@@ -115,20 +106,18 @@ export function readAdminGooglePkceVerifier(request: Request): string | null {
   return null;
 }
 
-export async function isAdminGoogleProviderAvailable(): Promise<boolean> {
+export function isAdminGoogleSignInConfigured(): boolean {
   if (!configuredAdminGoogleEmail() || process.env.VERCEL_ENV === "preview") return false;
-  const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/$/, "");
-  const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY?.trim();
-  if (!supabaseUrl || !publishableKey) return false;
-
+  const supabaseUrl = process.env.SUPABASE_URL?.trim();
+  if (!supabaseUrl) return false;
   try {
-    const response = await fetch(`${supabaseUrl}/auth/v1/settings`, {
-      headers: { apikey: publishableKey, Authorization: `Bearer ${publishableKey}` },
-      cache: "no-store",
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) return false;
-    return googleProviderEnabledInSettings(await response.json().catch(() => null));
+    const url = new URL(supabaseUrl);
+    // Supabase Auth's public settings endpoint may omit configured social providers.
+    // This gates the sign-in affordance only; Auth itself handles provider availability.
+    const hostedSupabase = url.protocol === "https:" && url.hostname.endsWith(".supabase.co");
+    const localSupabase = ["http:", "https:"].includes(url.protocol) &&
+      ["localhost", "127.0.0.1"].includes(url.hostname);
+    return hostedSupabase || localSupabase;
   } catch {
     return false;
   }

@@ -8,8 +8,7 @@ import {
   buildGoogleAuthorizationUrl,
   configuredAdminGoogleEmail,
   createGooglePkcePair,
-  googleProviderEnabledInSettings,
-  isAdminGoogleProviderAvailable,
+  isAdminGoogleSignInConfigured,
   isAllowedAdminGoogleOrigin,
   isAuthorizedGoogleAdminIdentity,
   readAdminGooglePkceVerifier,
@@ -24,13 +23,6 @@ function preserveEnv(names: string[]) {
     }
   };
 }
-
-test("Google provider availability is read from the Supabase Auth settings payload", () => {
-  assert.equal(googleProviderEnabledInSettings({ external: { google: { enabled: true } } }), true);
-  assert.equal(googleProviderEnabledInSettings({ external: { google: { enabled: false } } }), false);
-  assert.equal(googleProviderEnabledInSettings({ external: { google: { enabled: "true" } } }), false);
-  assert.equal(googleProviderEnabledInSettings(null), false);
-});
 
 test("admin Google PKCE uses a random 256-bit verifier and S256 challenge", () => {
   const first = createGooglePkcePair();
@@ -108,25 +100,31 @@ test("Google admin email configuration is normalized and never inferred", () => 
   }
 });
 
-test("admin Google availability requires provider, allowlisted email, and production environment", async () => {
+test("admin Google button requires an allowlist, Supabase Auth URL, and non-preview environment", () => {
   const restore = preserveEnv([
-    "OPENTRACK_ADMIN_GOOGLE_EMAIL", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "VERCEL_ENV", "NODE_ENV",
+    "OPENTRACK_ADMIN_GOOGLE_EMAIL", "SUPABASE_URL", "VERCEL_ENV", "NODE_ENV",
   ]);
-  const previousFetch = globalThis.fetch;
   try {
     process.env.OPENTRACK_ADMIN_GOOGLE_EMAIL = "admin@example.com";
     process.env.SUPABASE_URL = "https://project-ref.supabase.co";
-    process.env.SUPABASE_PUBLISHABLE_KEY = "public-key-fixture";
     process.env.VERCEL_ENV = "production";
     Reflect.set(process.env, "NODE_ENV", "production");
-    globalThis.fetch = (async () => new Response(JSON.stringify({ external: { google: { enabled: true } } }), { status: 200 })) as typeof fetch;
-    assert.equal(await isAdminGoogleProviderAvailable(), true);
-    globalThis.fetch = (async () => new Response(JSON.stringify({ external: { google: { enabled: false } } }), { status: 200 })) as typeof fetch;
-    assert.equal(await isAdminGoogleProviderAvailable(), false);
+    assert.equal(isAdminGoogleSignInConfigured(), true);
     process.env.VERCEL_ENV = "preview";
-    assert.equal(await isAdminGoogleProviderAvailable(), false);
+    assert.equal(isAdminGoogleSignInConfigured(), false);
+    delete process.env.VERCEL_ENV;
+    assert.equal(isAdminGoogleSignInConfigured(), true);
+    process.env.SUPABASE_URL = "http://project-ref.supabase.co";
+    assert.equal(isAdminGoogleSignInConfigured(), false);
+    process.env.SUPABASE_URL = "https://project-ref.example.com";
+    assert.equal(isAdminGoogleSignInConfigured(), false);
+    process.env.SUPABASE_URL = "https://project-ref.supabase.co";
+    delete process.env.OPENTRACK_ADMIN_GOOGLE_EMAIL;
+    assert.equal(isAdminGoogleSignInConfigured(), false);
+    process.env.OPENTRACK_ADMIN_GOOGLE_EMAIL = "admin@example.com";
+    process.env.SUPABASE_URL = "http://127.0.0.1:54321";
+    assert.equal(isAdminGoogleSignInConfigured(), true);
   } finally {
-    globalThis.fetch = previousFetch;
     restore();
   }
 });

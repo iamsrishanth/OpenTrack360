@@ -5,7 +5,7 @@ import {
   adminGoogleCallbackUrl,
   buildGoogleAuthorizationUrl,
   createGooglePkcePair,
-  isAdminGoogleProviderAvailable,
+  isAdminGoogleSignInConfigured,
 } from "@/src/server/auth/admin-google-oauth";
 import { apiError } from "@/src/server/auth/supabase";
 
@@ -26,7 +26,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const callbackUrl = adminGoogleCallbackUrl(request.url);
     const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/$/, "");
-    if (!callbackUrl || !supabaseUrl || !(await isAdminGoogleProviderAvailable())) return failedRedirect(request);
+    if (!callbackUrl || !supabaseUrl || !isAdminGoogleSignInConfigured()) return failedRedirect(request);
 
     const { verifier, challenge } = createGooglePkcePair();
     const authorizationUrl = buildGoogleAuthorizationUrl({ supabaseUrl, callbackUrl, challenge });
