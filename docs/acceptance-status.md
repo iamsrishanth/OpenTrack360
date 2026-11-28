@@ -6,7 +6,9 @@
 
 **Production application code commit:** `68f9c2181f746e26d19fddd9514dda088671e188` (PR #31)
 
-**Latest production deployment at this checkpoint:** `846176a0ef5d839e6e687c2839a27c90264da784` (PR #39), READY in the existing Vercel project and serving `track.srishanth.me`.
+**Latest production application commit:** `846176a0ef5d839e6e687c2839a27c90264da784` (PR #39).
+
+**Latest production deployment at this checkpoint:** `d560fd40a4b9651922a2497cd6ac1e5665581355` (documentation-only PR #40), READY in the existing Vercel project and serving `track.srishanth.me`.
 
 The production application revision exercised by live acceptance checks was main commit `224c41d2eb5f4570bb9401ba4b4a29d34c37ac08` (PR #34), READY and aliased to the custom domain. After the documentation-only deployment for PR #37 at main commit `0a7dd2c2ab2efe3284a51d26552f61dfb759aa10`, production route probes were repeated; that deployment is READY and aliased to the custom domain. The Supabase Google provider is enabled and configured with the Google Web OAuth client. The first sign-in failure (`invalid_client`, 14:31:27 UTC) predates the provider configuration update around 14:36–14:38 UTC. Auth logs from 14:39 through 16:15 UTC contain no `invalid_client` or OAuth exchange errors. The account owner confirmed that a fresh Google sign-in opened `/admin`; a read-only Supabase CLI query found one Google identity linked to one active platform-admin record. The production allowlist matches the requested account; its sensitive Vercel value was not read back. Earlier PR #15 closed the global PostgreSQL function-default grant gap and stopped the guest map from recentering when a poll returns the same location. Route probes below record the behavior observed on 28 and 29 November 2026.
 
@@ -14,7 +16,7 @@ This records production deployment, hosted migrations, drive-end validator evide
 
 ## Production deployment and route probes
 
-The existing Vercel project `opentrack360` serves [track.srishanth.me](https://track.srishanth.me). A read-only Vercel project inspection confirmed the project root is `apps/web` and the build command is `npm run build`. At the start of the live API acceptance, the latest deployment was main commit `224c41d2eb5f4570bb9401ba4b4a29d34c37ac08` (PR #34), reported READY and aliased to the custom domain. PR #39's production deployment of main commit `846176a0ef5d839e6e687c2839a27c90264da784` is also READY; the current production `/admin` shell returns HTTP 200. The application includes the guest viewer, API, public OAuth client configuration, release App Links association, and Google admin sign-in routes.
+The existing Vercel project `opentrack360` serves [track.srishanth.me](https://track.srishanth.me). A read-only Vercel project inspection confirmed the project root is `apps/web` and the build command is `npm run build`. At the start of the live API acceptance, the latest deployment was main commit `224c41d2eb5f4570bb9401ba4b4a29d34c37ac08` (PR #34), reported READY and aliased to the custom domain. PR #39 deployed application commit `846176a0ef5d839e6e687c2839a27c90264da784`, and documentation-only PR #40 deployed commit `d560fd40a4b9651922a2497cd6ac1e5665581355`; both are READY and aliased to the custom domain. The current production `/admin` shell returns HTTP 200. The application includes the guest viewer, API, public OAuth client configuration, release App Links association, and Google admin sign-in routes.
 
 | Production request | Observed result | What it proves |
 | --- | --- | --- |
@@ -37,7 +39,7 @@ These route probes verify shell and signed-out behavior; they do not substitute 
 
 ## Supabase hosted database
 
-The ignored local `.env.local` targets the existing Supabase Free project `OpenTrack360` (`oxfcxucpzrvbifefnwvp`). Supabase CLI 3.4.0 is authenticated and linked to that project. No credential values are committed to Git or included in fixtures.
+The ignored local `.env.local` targets the existing Supabase Free project `OpenTrack360` (`oxfcxucpzrvbifefnwvp`). Supabase CLI 3.4.0 is authenticated and linked to that project. On 29 November, a non-mutating request to the admin-only REST root using the `.env.local` `SUPABASE_SECRET_KEY` and a command-line user agent returned HTTP 200; the value was not printed. No credential values are committed to Git or included in fixtures.
 
 The hosted database already contained the OpenTrack360 private schema, but it had no migration ledger. Before changing the ledger, read-only checks verified the existing structures and function markers for the first six repository migrations. Those six versions were reconciled as already applied with `supabase migration repair`; the later migrations were applied with the Supabase CLI. The owner-only synthetic-admin migration `20261127000500` passed the isolated CI database suite. Migration `20261128000200` and, after PR #22, `20261128000300` passed clean-database CI and were applied through Supabase CLI to the existing production project. The remote ledger now reports all 12 repository migrations applied.
 
