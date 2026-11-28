@@ -7,6 +7,7 @@ import me.srishanth.opentrack360.tracking.ShareEventResult as TrackingEventResul
 import me.srishanth.opentrack360.tracking.ShareEventStatus
 import me.srishanth.opentrack360.tracking.SharingEpochMismatchException
 import me.srishanth.opentrack360.tracking.TrackingTransport
+import me.srishanth.opentrack360.tracking.TrackingTransportException
 import me.srishanth.opentrack360.tracking.StopSharingResult as TrackingStopResult
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,7 +29,7 @@ class ApiTrackingTransport(private val api: OpenTrackApi) : TrackingTransport {
                 val currentEpoch = runCatching { api.loadMemberProfile().sharingEpoch }.getOrNull()
                 throw SharingEpochMismatchException(currentEpoch)
             }
-            throw exception
+            throw TrackingTransportException(exception.statusCode, exception.errorCode)
         }
         val accepted = response.getJSONArray("accepted").strings().toSet()
         val duplicates = response.getJSONArray("duplicates").strings().toSet()
@@ -61,7 +62,7 @@ class ApiTrackingTransport(private val api: OpenTrackApi) : TrackingTransport {
             if (exception.statusCode == 410 && exception.errorCode in setOf("SHARE_ENDED", "share_ended")) {
                 throw me.srishanth.opentrack360.tracking.ShareAlreadyEndedException()
             }
-            throw exception
+            throw TrackingTransportException(exception.statusCode, exception.errorCode)
         }
         return TrackingEventResult(
             clientEventId = response.getString("clientEventId"),
@@ -77,8 +78,12 @@ class ApiTrackingTransport(private val api: OpenTrackApi) : TrackingTransport {
     }
 
     override suspend fun postStopSharing(clientRequestId: String): TrackingStopResult {
-        val result = api.stopAllSharing(clientRequestId)
-        return TrackingStopResult(result.stopped, result.endedShareCount, result.sharingEpoch)
+        return try {
+            val result = api.stopAllSharing(clientRequestId)
+            TrackingStopResult(result.stopped, result.endedShareCount, result.sharingEpoch)
+        } catch (exception: ApiException) {
+            throw TrackingTransportException(exception.statusCode, exception.errorCode)
+        }
     }
 
     private fun LocationSample.toJson(): JSONObject = JSONObject()

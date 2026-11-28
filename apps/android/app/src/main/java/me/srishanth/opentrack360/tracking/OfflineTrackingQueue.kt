@@ -84,6 +84,12 @@ data class FlushSummary(
     val stopCommandsSent: Int = 0,
     val staleFixesDropped: Int = 0,
     val stopReason: FlushStopReason,
+    val acceptedFixes: Int = 0,
+    val duplicateFixes: Int = 0,
+    val rejectedFixes: Int = 0,
+    val httpStatusCode: Int? = null,
+    val errorCode: String? = null,
+    val updatedAtEpochMillis: Long? = null,
 )
 
 /**
@@ -450,27 +456,52 @@ class TrackingSyncCoordinator(
         var sentFixes = 0
         var sentEvents = 0
         var sentStops = 0
+        var acceptedFixes = 0
+        var duplicateFixes = 0
+        var rejectedFixes = 0
+        var lastHttpStatusCode: Int? = null
+        var lastErrorCode: String? = null
         var staleDropped = queue.dropStaleFixes(scope.userId, now())
+
+        fun summary(
+            reason: FlushStopReason,
+            transportFailure: TrackingTransportException? = null,
+            epochMismatch: SharingEpochMismatchException? = null,
+        ) = FlushSummary(
+            fixesSent = sentFixes,
+            eventsSent = sentEvents,
+            stopCommandsSent = sentStops,
+            staleFixesDropped = staleDropped,
+            stopReason = reason,
+            acceptedFixes = acceptedFixes,
+            duplicateFixes = duplicateFixes,
+            rejectedFixes = rejectedFixes,
+            httpStatusCode = transportFailure?.httpStatusCode ?: epochMismatch?.httpStatusCode ?: lastHttpStatusCode,
+            errorCode = transportFailure?.errorCode ?: epochMismatch?.errorCode ?: lastErrorCode,
+        )
 
         while (true) {
             val stop = queue.stopRecordFor(scope.userId)
             val first = queue.firstRecordFor(scope.userId)
             if (first == null) {
-                return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, if (sentFixes + sentEvents + sentStops > 0) FlushStopReason.COMPLETE else FlushStopReason.EMPTY)
+                return summary(if (sentFixes + sentEvents + sentStops > 0) FlushStopReason.COMPLETE else FlushStopReason.EMPTY)
             }
             // A stop command is sent before any other record belonging to this identity.
             if (stop != null) {
                 if (!stopAuthorityStillValid()) {
-                    return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.NO_AUTHORITY)
+                    return summary(FlushStopReason.NO_AUTHORITY)
                 }
                 val (stopScope, requestId) = stop
                 try {
                     val response = transport.postStopSharing(requestId)
+                    lastHttpStatusCode = 200
                     queue.recordStopAcknowledged(scope.userId, requestId, response.sharingEpoch)
                     onSharingEpoch(stopScope.userId, response.sharingEpoch)
                     sentStops++
+                } catch (failure: TrackingTransportException) {
+                    return summary(FlushStopReason.TRANSPORT_ERROR, transportFailure = failure)
                 } catch (_: Exception) {
-                    return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.TRANSPORT_ERROR)
+                    return summary(FlushStopReason.TRANSPORT_ERROR)
                 }
                 continue
             }
@@ -479,7 +510,7 @@ class TrackingSyncCoordinator(
                 is QueueRecord.Event -> {
                     if (!privateAuthorityStillValid()) {
                         queue.invalidatePrivateRecords()
-                        return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.NO_AUTHORITY)
+                        return summary(FlushStopReason.NO_AUTHORITY)
                     }
                     try {
                         // The API requires every evidence sample to exist as a matching canonical
@@ -488,6 +519,10 @@ class TrackingSyncCoordinator(
                         // rejected, or the event's final fix was queued behind the event barrier.
                         val evidenceIds = first.event.evidenceFixes.map { it.sampleId }.toSet()
                         val evidenceResult = transport.postLocationsBatch(scope.sharingEpoch, first.event.evidenceFixes)
+                        lastHttpStatusCode = 200
+                        acceptedFixes += evidenceResult.accepted.size
+                        duplicateFixes += evidenceResult.duplicates.size
+                        rejectedFixes += evidenceResult.rejected.size
                         val canonicalEvidenceIds = evidenceResult.accepted + evidenceResult.duplicates
                         if (!canonicalEvidenceIds.containsAll(evidenceIds)) {
                             val reason = if (evidenceIds.any(evidenceResult.rejected::containsKey)) {
@@ -495,16 +530,17 @@ class TrackingSyncCoordinator(
                             } else {
                                 FlushStopReason.SERVER_OMITTED_RESULT
                             }
-                            return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, reason)
+                            return summary(reason)
                         }
 
                         val result = transport.postShareEvent(first.shareId, first.event)
+                        lastHttpStatusCode = 200
                         if (result.clientEventId != first.event.clientEventId) {
-                            return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.SERVER_OMITTED_RESULT)
+                            return summary(FlushStopReason.SERVER_OMITTED_RESULT)
                         }
                         val serverShowsTerminal = result.endedAt != null || result.reason == "event_already_ended"
                         if (result.status == ShareEventStatus.PENDING && !serverShowsTerminal) {
-                            return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.EVENT_PENDING)
+                            return summary(FlushStopReason.EVENT_PENDING)
                         }
                         queue.removeEvent(scope.userId, first.event.clientEventId)
                         sentEvents++
@@ -514,36 +550,44 @@ class TrackingSyncCoordinator(
                     } catch (mismatch: SharingEpochMismatchException) {
                         queue.invalidatePrivateRecords()
                         mismatch.currentSharingEpoch?.let { epoch -> onSharingEpoch(scope.userId, epoch) }
-                        return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.SHARING_EPOCH_MISMATCH)
+                        return summary(FlushStopReason.SHARING_EPOCH_MISMATCH, epochMismatch = mismatch)
+                    } catch (failure: TrackingTransportException) {
+                        return summary(FlushStopReason.TRANSPORT_ERROR, transportFailure = failure)
                     } catch (_: Exception) {
-                        return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.TRANSPORT_ERROR)
+                        return summary(FlushStopReason.TRANSPORT_ERROR)
                     }
                 }
                 is QueueRecord.Fix -> {
                     if (!privateAuthorityStillValid()) {
                         queue.invalidatePrivateRecords()
-                        return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.NO_AUTHORITY)
+                        return summary(FlushStopReason.NO_AUTHORITY)
                     }
                     val batch = queue.nextFixBatchFor(scope.userId)
-                    if (batch.isEmpty()) return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.EMPTY)
+                    if (batch.isEmpty()) return summary(FlushStopReason.EMPTY)
                     val ids = batch.map { it.second.sampleId }.toSet()
                     try {
                         val response = transport.postLocationsBatch(scope.sharingEpoch, batch.map { it.second })
+                        lastHttpStatusCode = 200
+                        acceptedFixes += response.accepted.size
+                        duplicateFixes += response.duplicates.size
+                        rejectedFixes += response.rejected.size
                         val finalized = response.accepted + response.duplicates + response.rejected.keys
                         if (finalized.none { it in ids }) {
-                            return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.SERVER_OMITTED_RESULT)
+                            return summary(FlushStopReason.SERVER_OMITTED_RESULT)
                         }
                         queue.removeFinalizedFixes(scope.userId, finalized.intersect(ids), response.accepted + response.duplicates)
                         sentFixes += finalized.intersect(ids).size
                     } catch (mismatch: SharingEpochMismatchException) {
                         queue.invalidatePrivateRecords()
                         mismatch.currentSharingEpoch?.let { epoch -> onSharingEpoch(scope.userId, epoch) }
-                        return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.SHARING_EPOCH_MISMATCH)
+                        return summary(FlushStopReason.SHARING_EPOCH_MISMATCH, epochMismatch = mismatch)
+                    } catch (failure: TrackingTransportException) {
+                        return summary(FlushStopReason.TRANSPORT_ERROR, transportFailure = failure)
                     } catch (_: Exception) {
-                        return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.TRANSPORT_ERROR)
+                        return summary(FlushStopReason.TRANSPORT_ERROR)
                     }
                 }
-                else -> return FlushSummary(sentFixes, sentEvents, sentStops, staleDropped, FlushStopReason.EMPTY)
+                else -> return summary(FlushStopReason.EMPTY)
             }
         }
     }

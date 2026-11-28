@@ -338,13 +338,31 @@ class LocationForegroundService : Service(), LocationListener, SensorEventListen
         scope?.let { current -> permission.precision?.let { current.copy(precision = it) } }
 
     private fun onLocation(location: Location) {
-        if (!started) return
+        val locationProvider = location.provider
+        val fixAgeSeconds = location.time.takeIf { it > 0L }?.let {
+            ((System.currentTimeMillis() - it).coerceAtLeast(0L)) / 1_000L
+        }
+        if (!started) {
+            reportLocationUpdate(LocationUpdateStage.REJECTED, "TRACKING_NOT_ACTIVE", location.hasSpeed(), locationProvider, fixAgeSeconds)
+            return
+        }
+        reportLocationUpdate(LocationUpdateStage.CHECKING, speedAvailable = location.hasSpeed(), provider = locationProvider, fixAgeSeconds = fixAgeSeconds)
         refreshPermissionAndConsent()
-        if (!started) return
+        if (!started) {
+            reportLocationUpdate(LocationUpdateStage.REJECTED, "TRACKING_SCOPE_CHANGED", location.hasSpeed(), locationProvider, fixAgeSeconds)
+            return
+        }
         val installed = runtime ?: return
         val scope = activeScope ?: return
         val permission = currentPermission ?: return
-        if (!location.hasAccuracy() || location.time <= 0L) return
+        if (!location.hasAccuracy()) {
+            reportLocationUpdate(LocationUpdateStage.REJECTED, SampleRejection.POOR_ACCURACY.name, location.hasSpeed(), locationProvider, fixAgeSeconds)
+            return
+        }
+        if (location.time <= 0L) {
+            reportLocationUpdate(LocationUpdateStage.REJECTED, SampleRejection.INVALID_TIMESTAMP.name, location.hasSpeed(), locationProvider, fixAgeSeconds)
+            return
+        }
         val sample = LocationSample.create(
             capturedAt = Instant.ofEpochMilli(location.time),
             latitude = location.latitude,
@@ -353,9 +371,21 @@ class LocationForegroundService : Service(), LocationListener, SensorEventListen
             speedMps = if (location.hasSpeed()) location.speed.toDouble() else null,
         )
         val capturedNow = Instant.now()
-        if (LocationSampleValidator.validate(sample, capturedNow) != null || fixDeduplicator.isDuplicate(sample)) return
+        val validationRejection = LocationSampleValidator.validate(sample, capturedNow)
+        if (validationRejection != null) {
+            reportLocationUpdate(LocationUpdateStage.REJECTED, validationRejection.name, sample.speedMps != null, locationProvider, fixAgeSeconds)
+            return
+        }
+        if (fixDeduplicator.isDuplicate(sample)) {
+            reportLocationUpdate(LocationUpdateStage.DUPLICATE, speedAvailable = sample.speedMps != null, provider = locationProvider, fixAgeSeconds = fixAgeSeconds)
+            return
+        }
         val result = engine.onLocation(scope, permission, installed.sharingConsentEnabled(), sample, motionTracker.current(), capturedNow)
-        if (result !is LocationProcessResult.Accepted) return
+        if (result !is LocationProcessResult.Accepted) {
+            val reason = (result as? LocationProcessResult.Rejected)?.reason?.name ?: SampleRejection.WRONG_SCOPE.name
+            reportLocationUpdate(LocationUpdateStage.REJECTED, reason, sample.speedMps != null, locationProvider, fixAgeSeconds)
+            return
+        }
         if (arrivalScope?.sameCaptureScope(scope) != true) {
             arrivalDetector.reset()
             arrivalScope = scope
@@ -403,16 +433,50 @@ class LocationForegroundService : Service(), LocationListener, SensorEventListen
         // Keep this terminal fix and all later fixes behind the event. The sync coordinator first
         // uploads the event's evidence samples idempotently, then submits the event, so every
         // evidence ID is canonical before the server evaluates the terminal condition.
-        val rejection = sync?.enqueueFix(scope, sample)
-        if (rejection != null) return
+        val coordinator = sync
+        if (coordinator == null) {
+            reportLocationUpdate(LocationUpdateStage.REJECTED, "SYNC_UNAVAILABLE", sample.speedMps != null, locationProvider, fixAgeSeconds)
+            return
+        }
+        val rejection = coordinator.enqueueFix(scope, sample)
+        if (rejection != null) {
+            reportLocationUpdate(LocationUpdateStage.REJECTED, rejection.name, sample.speedMps != null, locationProvider, fixAgeSeconds)
+            return
+        }
+        val networkAvailable = isNetworkAvailable()
+        reportLocationUpdate(
+            LocationUpdateStage.QUEUED,
+            reasonCode = if (networkAvailable) null else "NETWORK_UNAVAILABLE",
+            speedAvailable = sample.speedMps != null,
+            provider = locationProvider,
+            fixAgeSeconds = fixAgeSeconds,
+        )
         val drivingNow = engine.isDriveActive
         if (drivingNow != lastRequestedDriveMode) {
             lastRequestedDriveMode = drivingNow
             removeLocationUpdates()
             requestLocationUpdates(permission)
         }
-        if (isNetworkAvailable()) flushQueue()
+        if (networkAvailable) flushQueue()
         updateNotification(statusFor(permission))
+    }
+
+    private fun reportLocationUpdate(
+        stage: LocationUpdateStage,
+        reasonCode: String? = null,
+        speedAvailable: Boolean = false,
+        provider: String? = null,
+        fixAgeSeconds: Long? = null,
+    ) {
+        runtime?.onLocationUpdateSummary?.invoke(
+            LocationUpdateSummary(
+                stage = stage,
+                reasonCode = reasonCode,
+                speedAvailable = speedAvailable,
+                provider = provider,
+                fixAgeSeconds = fixAgeSeconds,
+            ),
+        )
     }
 
     private fun stopLocallyAndPersistGlobalCommand() {
@@ -502,7 +566,8 @@ class LocationForegroundService : Service(), LocationListener, SensorEventListen
                     val liveScope = runCatching { installed.scopeProvider() }.getOrNull()
                     requestedStopScope != null && liveScope?.userId == requestedStopScope.userId
                 },
-            )
+            ).copy(updatedAtEpochMillis = System.currentTimeMillis())
+            if (summary.stopReason != FlushStopReason.EMPTY) installed.onSyncSummary(summary)
             if (summary.stopReason == FlushStopReason.SHARING_EPOCH_MISMATCH && started) {
                 mainHandler.post { invalidateAndStop(TrackingStatus.CONSENT_REVOKED) }
                 return@launch

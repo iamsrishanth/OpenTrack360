@@ -148,8 +148,20 @@ interface TrackingTransport {
     suspend fun postStopSharing(clientRequestId: String): StopSharingResult
 }
 
-/** Adapters should throw this for HTTP 409 SHARING_EPOCH_MISMATCH so stale queued data is erased. */
-class SharingEpochMismatchException(val currentSharingEpoch: Long? = null) : Exception("Sharing epoch changed")
+/** Safe transport metadata for an in-app sync diagnostic; it never includes a body or header. */
+class TrackingTransportException(
+    val httpStatusCode: Int?,
+    errorCode: String?,
+) : Exception("Tracking request failed") {
+    val errorCode: String? = errorCode?.takeIf { it.length in 1..64 && it.matches(Regex("[A-Za-z0-9_-]+")) }
+}
+
+/** Adapters throw this for HTTP 409 SHARING_EPOCH_MISMATCH so stale queued data is erased. */
+class SharingEpochMismatchException(
+    val currentSharingEpoch: Long? = null,
+    val httpStatusCode: Int = 409,
+    val errorCode: String = "SHARING_EPOCH_MISMATCH",
+) : Exception("Sharing epoch changed")
 
 /** The app/API layer installs the authenticated implementation before the service can start. */
 interface TrackingRuntimeProvider {
@@ -167,6 +179,8 @@ data class TrackingRuntime(
     val onDriveEndShareEventQueued: (String) -> Unit = {},
     val onSharingEpoch: (String, Long) -> Unit = { _, _ -> },
     val onTrackingStatus: (TrackingStatus) -> Unit = {},
+    val onSyncSummary: (FlushSummary) -> Unit = {},
+    val onLocationUpdateSummary: (LocationUpdateSummary) -> Unit = {},
     val onDriveUpdate: (DriveUpdate) -> Unit = {},
     val tripProgressNotification: () -> TripProgressNotificationContent? = { null },
     val onGlobalStop: () -> Unit = {},

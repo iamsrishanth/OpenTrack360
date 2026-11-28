@@ -216,6 +216,8 @@ fun OpenTrackAppRoot(
     }
     val petReminderScheduler = remember(activity.applicationContext) { PetRoutineReminderScheduler(activity.applicationContext) }
     val trackingStatus by runtime.trackingStatus.collectAsState()
+    val trackingSyncSummary by runtime.latestTrackingSyncSummary.collectAsState()
+    val locationUpdateSummary by runtime.latestLocationUpdateSummary.collectAsState()
     val trackingInterruptionStatus by runtime.trackingInterruptionStatus.collectAsState()
     val latestDriveUpdate by runtime.latestDriveUpdate.collectAsState()
     val latestLocalDriveTrip = when (val update = latestDriveUpdate) {
@@ -1391,6 +1393,8 @@ fun OpenTrackAppRoot(
                         gateway = runtime.shareGateway,
                         isLocationSharing = runtime.sharingIsEnabled(session!!.memberId) && trackingStatus.isActiveTrackingStatus(),
                         hasCurrentLocationFix = trackingStatus.isActiveTrackingStatus(),
+                        syncSummary = trackingSyncSummary,
+                        locationUpdateSummary = locationUpdateSummary,
                         onStartLocationSharing = { pendingStartAfterConsent = true },
                     )
                     AppPage.TOOLS -> AppToolsScreen(

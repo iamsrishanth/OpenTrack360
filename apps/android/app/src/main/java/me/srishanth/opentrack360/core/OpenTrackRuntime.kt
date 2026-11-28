@@ -15,6 +15,9 @@ import me.srishanth.opentrack360.tracking.ArrivalShareTarget
 import me.srishanth.opentrack360.tracking.ArrivalShareTargetStore
 import me.srishanth.opentrack360.tracking.DriveEndShareTarget
 import me.srishanth.opentrack360.tracking.DriveUpdate
+import me.srishanth.opentrack360.tracking.FlushSummary
+import me.srishanth.opentrack360.tracking.LocationUpdateStage
+import me.srishanth.opentrack360.tracking.LocationUpdateSummary
 import me.srishanth.opentrack360.tracking.OfflineTrackingQueue
 import me.srishanth.opentrack360.tracking.SharedPreferencesTrackingBlobStorage
 import me.srishanth.opentrack360.tracking.SharedPreferencesTripStopRequestIdStorage
@@ -90,6 +93,10 @@ class OpenTrackRuntime(context: Context) : TrackingRuntimeProvider {
 
     private val mutableTrackingStatus = MutableStateFlow<TrackingStatus?>(null)
     val trackingStatus = mutableTrackingStatus.asStateFlow()
+    private val mutableLatestTrackingSyncSummary = MutableStateFlow<FlushSummary?>(null)
+    val latestTrackingSyncSummary = mutableLatestTrackingSyncSummary.asStateFlow()
+    private val mutableLatestLocationUpdateSummary = MutableStateFlow<LocationUpdateSummary?>(null)
+    val latestLocationUpdateSummary = mutableLatestLocationUpdateSummary.asStateFlow()
     private val mutableTrackingInterruptionStatus = MutableStateFlow(TrackingInterruptionStatus.NONE)
     /** Restored interruption signal for UI; this never starts tracking. */
     val trackingInterruptionStatus = mutableTrackingInterruptionStatus.asStateFlow()
@@ -344,6 +351,13 @@ class OpenTrackRuntime(context: Context) : TrackingRuntimeProvider {
             }
             if (status in setOf(TrackingStatus.STOPPED, TrackingStatus.PERMISSION_LOST, TrackingStatus.CONSENT_REVOKED)) {
                 clearLiveTripProgressNotification()
+            }
+        },
+        onSyncSummary = { summary -> mutableLatestTrackingSyncSummary.value = summary },
+        onLocationUpdateSummary = { summary ->
+            mutableLatestLocationUpdateSummary.value = summary
+            if (summary.stage == LocationUpdateStage.CHECKING) {
+                mutableLatestTrackingSyncSummary.value = null
             }
         },
         tripProgressNotification = { liveTripProgressNotification },

@@ -38,6 +38,10 @@ import kotlinx.coroutines.launch
 import me.srishanth.opentrack360.ui.map.GeoPoint
 import me.srishanth.opentrack360.ui.map.MapCircle
 import me.srishanth.opentrack360.ui.map.OpenTrackMapSurface
+import me.srishanth.opentrack360.tracking.FlushSummary
+import me.srishanth.opentrack360.tracking.LocationUpdateSummary
+import me.srishanth.opentrack360.tracking.LocationUpdateSummaryPresentation
+import me.srishanth.opentrack360.tracking.TrackingSyncSummaryPresentation
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -52,6 +56,8 @@ fun ShareManagementScreen(
     modifier: Modifier = Modifier,
     isLocationSharing: Boolean = false,
     hasCurrentLocationFix: Boolean = false,
+    syncSummary: FlushSummary? = null,
+    locationUpdateSummary: LocationUpdateSummary? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -138,6 +144,14 @@ fun ShareManagementScreen(
     ) {
         Text("Share a live trip", style = MaterialTheme.typography.headlineSmall)
         Text("Choose when this read-only link should end.", style = MaterialTheme.typography.bodyMedium)
+
+        locationUpdateSummary?.let { summary ->
+            Text(LocationUpdateSummaryPresentation.message(summary), style = MaterialTheme.typography.bodySmall)
+        }
+
+        syncSummary?.let { summary ->
+            Text(TrackingSyncSummaryPresentation.message(summary), style = MaterialTheme.typography.bodySmall)
+        }
 
         if (!isLocationSharing) {
             Card(modifier = Modifier.fillMaxWidth()) {
