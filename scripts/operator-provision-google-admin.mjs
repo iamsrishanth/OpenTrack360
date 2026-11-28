@@ -114,6 +114,13 @@ export function buildOperatorSql({ requestId, operatorSubjectId, targetUserId, e
   ].join("\n");
 }
 
+export function buildGoogleAdminDbQueryArgs(sqlPath, projectRef = PROJECT_REF) {
+  if (projectRef !== PROJECT_REF || typeof sqlPath !== "string" || !path.isAbsolute(sqlPath)) {
+    throw new Error("Google admin database command must target the exact production project and a private SQL file");
+  }
+  return ["db", "query", `--remote=${projectRef}`, "--yes", "--output-format", "json", "--file", sqlPath];
+}
+
 export function extractJsonObject(output) {
   const start = output.indexOf("{");
   if (start < 0) throw new Error("Supabase CLI did not return JSON");
@@ -262,7 +269,7 @@ async function main(argv = process.argv.slice(2)) {
   const sqlPath = path.join(directory, `google-admin-${requestId}.sql`);
   fs.writeFileSync(sqlPath, sql, { encoding: "utf8", mode: 0o600, flag: "wx" });
   try {
-    const result = parseResult(supabaseCli(["db", "query", "--remote", "--yes", "--file", sqlPath]));
+    const result = parseResult(supabaseCli(buildGoogleAdminDbQueryArgs(sqlPath, options.projectRef)));
     process.stdout.write(`${JSON.stringify({ status: result.idempotent ? "already_created" : "created", username: result.username, projectRef: options.projectRef })}\n`);
   } finally {
     fs.rmSync(sqlPath, { force: true });
