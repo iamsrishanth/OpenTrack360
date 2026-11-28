@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { GET as adminGoogleCallback } from "../../app/api/v1/admin/google/callback/route";
 import {
   ADMIN_GOOGLE_CALLBACK_PATH,
   ADMIN_GOOGLE_PKCE_COOKIE,
@@ -139,4 +140,46 @@ test("PKCE callback cookie parser accepts one bounded URL-safe verifier", () => 
   });
   assert.equal(readAdminGooglePkceVerifier(valid), verifier);
   assert.equal(readAdminGooglePkceVerifier(invalid), null);
+});
+
+test("Google admin callback logs a fixed failure code without OAuth response data", async () => {
+  const restore = preserveEnv([
+    "NODE_ENV", "VERCEL_ENV", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY",
+  ]);
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  const warnings: unknown[][] = [];
+  try {
+    Reflect.set(process.env, "NODE_ENV", "production");
+    process.env.VERCEL_ENV = "production";
+    process.env.SUPABASE_URL = "https://project-ref.supabase.co";
+    process.env.SUPABASE_PUBLISHABLE_KEY = "public-test-key";
+    globalThis.fetch = (async () => new Response(JSON.stringify({
+      error: "invalid_grant",
+      error_description: "sensitive-provider-detail admin@example.test",
+    }), { status: 401, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+    console.warn = (...args: unknown[]) => { warnings.push(args); };
+
+    const code = "authorization-code-must-not-be-logged";
+    const verifier = "v".repeat(43);
+    const response = await adminGoogleCallback(new Request(
+      `https://track.srishanth.me${ADMIN_GOOGLE_CALLBACK_PATH}?code=${code}`,
+      { headers: { cookie: `${ADMIN_GOOGLE_PKCE_COOKIE}=${verifier}` } },
+    ));
+
+    assert.equal(response.status, 303);
+    const location = new URL(response.headers.get("Location") ?? "");
+    assert.equal(location.pathname, "/admin");
+    assert.equal(location.searchParams.get("auth"), "google-signin-failed");
+    assert.equal([...location.searchParams.keys()].length, 1);
+    assert.deepEqual(warnings, [["admin_google_callback_failed", {
+      reason: "supabase_code_exchange_failed",
+      upstreamStatus: 401,
+    }]]);
+    assert.doesNotMatch(JSON.stringify(warnings), /authorization-code-must-not-be-logged|sensitive-provider-detail|admin@example\.test/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+    restore();
+  }
 });
