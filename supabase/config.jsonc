@@ -4,6 +4,14 @@
   "auth": {
     "enable_signup": false,
     "site_url": "https://track.srishanth.me",
+    "external": {
+      "google": {
+        "enabled": true,
+        "client_id": "1071627679581-6vlg5iffv7ktabfqm03odjfru0s1f5dk.apps.googleusercontent.com",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET)",
+        "skip_nonce_check": false
+      }
+    },
     "oauth_server": {
       "enabled": true,
       "authorization_url_path": "/oauth/consent",

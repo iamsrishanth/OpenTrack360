@@ -45,6 +45,8 @@ jobs:
 
       - name: Start isolated local Supabase stack
         run: supabase start
+        env:
+          SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET: local-test-client-secret
 
       - name: Apply migrations to a clean local database
         run: supabase db reset
