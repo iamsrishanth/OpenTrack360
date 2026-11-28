@@ -23,7 +23,7 @@ The existing Vercel project `opentrack360` serves [track.srishanth.me](https://t
 | `GET /i` | HTTP 200 | Circle invitation landing route is deployed. |
 | `GET /api/v1/me` without bearer | HTTP 401; no-store | Member API rejects a signed-out caller. |
 | `GET /api/v1/admin/accounts` without admin session | HTTP 401; no-store | Account administration API rejects a signed-out caller. |
-| `GET /api/v1/admin/session` | HTTP 200; `googleOAuthEnabled=true`; `authenticated=false` in the signed-out probe | The production shell is configured to show Google sign-in. A separate fresh browser sign-in opened `/admin`, and the linked identity was confirmed in a read-only database count. |
+| `GET /api/v1/admin/session` | HTTP 200; `Cache-Control: no-store`; sets the `ot_admin_csrf` cookie and returns `csrfToken` plus `googleOAuthEnabled=true`. It does not report an authenticated state. | The response bootstraps the admin sign-in shell only. Signed-out `GET /api/v1/admin/accounts` returns 401. A separate fresh Google sign-in opened `/admin`, and the linked identity was confirmed in a read-only database count. |
 | `GET /api/v1/admin/google/start` | HTTP 303; redirects to the project's Supabase `/auth/v1/authorize` endpoint | The production route starts the Google sign-in flow. The owner confirmed a fresh sign-in reached `/admin`. |
 | `GET /api/v1/shares` without member bearer | HTTP 401; private no-store | Sender-only share list rejects a signed-out caller. |
 | `GET /api/v1/public/shares/{unknown-id}` without bearer | HTTP 404 | A public ID by itself returns no location. |
