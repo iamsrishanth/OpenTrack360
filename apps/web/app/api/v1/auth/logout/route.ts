@@ -1,11 +1,12 @@
 import { apiError, getAdminSupabase, getPublicSupabase, parseJsonObject } from "@/src/server/auth/supabase";
 import { AuthFault, authFaultResponse, requireMember } from "@/src/server/auth/member";
+import { isBoundedRefreshToken } from "@/src/server/auth/refresh-token";
 
 export async function POST(request: Request): Promise<Response> {
   try {
     const body = await parseJsonObject(request);
     const refreshToken = typeof body?.refreshToken === "string" ? body.refreshToken : "";
-    if (refreshToken.length < 20 || refreshToken.length > 4096) return apiError(400, "invalid_request", "Invalid refresh token");
+    if (!isBoundedRefreshToken(refreshToken)) return apiError(400, "invalid_request", "Invalid refresh token");
     const member = await requireMember(request, { allowPasswordRotation: true });
     const accessToken = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
     if (!accessToken) throw new AuthFault(401, "unauthorized", "Unauthorized");
