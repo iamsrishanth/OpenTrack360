@@ -42,7 +42,7 @@ Google sign-in for the platform administrator is a separate Supabase external pr
 - Guest share and pet recovery secrets are read from the URL fragment in the browser and sent in the bearer header only. Never add a secret to a query string, request URL, telemetry event, or log.
 - The guest trip page uses the last response only until its display lease expires. It clears the marker on an invalid/ended response and when a backgrounded page resumes before revalidating.
 - MapLibre loads the OpenFreeMap public vector style with visible attribution. The provider/CDN receives requests for the map area being viewed. The public map service has no SLA and does not supply search, routing, or geocoding.
-- See `docs/feature-scope.md` for provider boundaries, pilot calculations, and the currently unavailable weather/flight integrations.
+- The versioned API provides the authenticated weather forecast for active lightweight Circles; Android weather UI remains gated on location disclosure, attribution, and 15-minute refresh. Flight data remains unavailable pending a verified provider. See `docs/feature-scope.md` for provider boundaries and pilot calculations.
 
 ## Database
 
