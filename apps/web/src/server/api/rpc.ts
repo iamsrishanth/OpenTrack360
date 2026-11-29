@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ApiServices, JsonRecord, MemberContext, RpcEnvelope } from "./types";
+import { createWeatherService } from "./weather";
 
 const SITE_ORIGIN = (process.env.NEXT_PUBLIC_SITE_URL || "https://track.srishanth.me").replace(/\/$/, "");
 const PET_PHOTO_BUCKET = "pet-photos";
@@ -208,6 +209,11 @@ async function signPetDispatchResult(operation: string, result: RpcEnvelope): Pr
 export function createDefaultApiServices(requireMember: ApiServices["requireMember"]): ApiServices {
   return {
     requireMember,
+    getWeatherForecast: createWeatherService((member, circleId) => callPrivateRpc("opentrack_weather_admit_request", {
+      p_user_id: member.userId,
+      p_session_id: member.sessionId,
+      p_circle_id: circleId,
+    })),
     async dispatchMember(member, operation, args) {
       if (operation === "listShares") {
         return callPrivateRpc("opentrack_share_list", {

@@ -248,7 +248,9 @@ export function createApiDispatcher(services: ApiServices) {
       }
 
       let result: RpcEnvelope;
-      if (plan.operation === "uploadLocationBatch") {
+      if (plan.operation === "getWeatherForecast") {
+        result = await services.getWeatherForecast(member, body ?? {});
+      } else if (plan.operation === "uploadLocationBatch") {
         const clientEpoch = body?.sharingEpoch;
         if (!Number.isSafeInteger(clientEpoch) || clientEpoch !== member.sharingEpoch) {
           return apiError(409, "SHARING_EPOCH_MISMATCH", "Refresh the member profile and discard queued samples from an older sharing epoch.");

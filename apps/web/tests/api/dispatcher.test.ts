@@ -40,6 +40,7 @@ function services(overrides: Partial<ApiServices> = {}): ApiServices {
     submitPetSighting: async () => ok({ ok: true }, 202),
     createPetRecoveryLink: async () => ok({ id: "55555555-5555-4555-8555-555555555555", createdAt: "2026-11-26T10:00:00Z", expiresAt: "2026-12-03T10:00:00Z" }, 201),
     createPetPhotoUpload: async () => ok({ uploadUrl: "https://storage.invalid/signed", objectPath: "pet/id/photo.jpg", expiresAt: "2026-11-26T10:05:00Z" }, 201),
+    getWeatherForecast: async () => ok({ provider: "Open-Meteo", attribution: "Weather data by Open-Meteo.com (CC BY 4.0)" }),
     ...overrides,
   };
 }
@@ -55,6 +56,34 @@ function request(path: string, method = "GET", body?: unknown, headers: Record<s
 async function json(response: Response): Promise<any> {
   return await response.json();
 }
+
+test("weather forecast requires an authenticated member and a lightweight Circle", async () => {
+  const calls: Array<{ member: MemberContext; input: Record<string, unknown> }> = [];
+  const dispatch = createApiDispatcher(services({
+    getWeatherForecast: async (currentMember, input) => {
+      calls.push({ member: currentMember, input });
+      return ok({ provider: "Open-Meteo", attribution: "Weather data by Open-Meteo.com (CC BY 4.0)", current: { temperatureC: 21.5 } });
+    },
+  }));
+  const input = { circleId: "33333333-3333-4333-8333-333333333333", latitude: 12.9716, longitude: 77.5946 };
+  const response = await dispatch(request("/weather/forecast", "POST", input, { authorization: "Bearer session" }));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.equal(response.headers.get("vary"), "Authorization");
+  assert.deepEqual(calls, [{ member, input }]);
+  assert.equal((await json(response)).provider, "Open-Meteo");
+});
+
+test("weather rejects malformed coordinates and unsupported request fields before service access", async () => {
+  let calls = 0;
+  const dispatch = createApiDispatcher(services({ getWeatherForecast: async () => { calls++; return ok({}); } }));
+  const base = { circleId: "33333333-3333-4333-8333-333333333333", latitude: 12.9, longitude: 77.6 };
+  const malformed = await dispatch(request("/weather/forecast", "POST", { ...base, latitude: 91 }, { authorization: "Bearer session" }));
+  const unsupported = await dispatch(request("/weather/forecast", "POST", { ...base, exactAddress: "private" }, { authorization: "Bearer session" }));
+  assert.equal(malformed.status, 400);
+  assert.equal(unsupported.status, 400);
+  assert.equal(calls, 0);
+});
 
 test("Circle map requests forward the Circle ID for database membership and precision checks", async () => {
   const calls: Array<{ operation: string; args: Record<string, any> }> = [];
