@@ -245,7 +245,7 @@ export default function AdminPage() {
         </section>}
 
         {authenticated && !mustRotate && <>
-          <div className={styles.welcome}><span>Signed in as <strong>{username}</strong></span><button onClick={() => void loadRecords()} disabled={busy}>Refresh</button></div>
+          <div className={styles.welcome}><span>Signed in as <strong>{username || "platform administrator"}</strong></span><button onClick={() => void loadRecords()} disabled={busy}>Refresh</button></div>
           {issuedPassword && <section className={styles.passwordCard}>
             <div><p className={styles.eyebrow}>TEMPORARY PASSWORD</p><code>{issuedPassword}</code><p>It is shown only in this response. Share it securely and ask the member to change it at first sign-in.</p></div>
             <button className={styles.secondary} onClick={() => void navigator.clipboard.writeText(issuedPassword)}>Copy</button>
