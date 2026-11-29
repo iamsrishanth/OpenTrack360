@@ -18,7 +18,7 @@ export type ApiBodyKind =
   | "pet-create" | "pet-update" | "lost-pet" | "circle-sharing" | "circle-update" | "circle-create" | "drive-classification" | "privacy-deletion"
   | "guardian-consent" | "checkin-create" | "quick-note-create" | "event-create" | "event-rsvp" | "activity-sharing" | "morning-checkin-create"
   | "bubble-create" | "emergency-contact-invite" | "pet-routine-create" | "pet-routine-completion" | "trip-stop" | "circle-invite-create"
-  | "circle-member-update" | "notifications-acknowledge" | "circle-invite-accept";
+  | "circle-member-update" | "notifications-acknowledge" | "circle-invite-accept" | "weather-request";
 
 export type ApiRoutePlan = {
   operation: string;
@@ -39,6 +39,7 @@ export type ApiServices = {
   submitPetSighting: (petId: string, secretHash: string, sighting: JsonRecord) => Promise<RpcEnvelope>;
   createPetRecoveryLink: (member: MemberContext, petId: string, secret: string, secretHash: string) => Promise<RpcEnvelope>;
   createPetPhotoUpload: (member: MemberContext, petId: string, input: JsonRecord) => Promise<RpcEnvelope>;
+  getWeatherForecast: (member: MemberContext, input: JsonRecord) => Promise<RpcEnvelope>;
 };
 
 export class ApiFault extends Error {

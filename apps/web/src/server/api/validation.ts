@@ -272,6 +272,12 @@ export function validateBodyForRoute(kind: ApiBodyKind, value: unknown, routePar
     assertOnlyKeys(value, ["notificationIds"], "request body");
     validateUuidList(value.notificationIds, "notificationIds", 1, true);
     if (value.notificationIds.length > 100) throw new ApiFault(400, "INVALID_REQUEST", "notificationIds must contain at most 100 UUIDs");
+  } else if (kind === "weather-request") {
+    assertOnlyKeys(value, ["circleId", "latitude", "longitude"], "request body");
+    assertUuid(value.circleId, "circleId");
+    if (!numberIn(value.latitude, -90, 90) || !numberIn(value.longitude, -180, 180)) {
+      throw new ApiFault(400, "INVALID_REQUEST", "latitude and longitude are out of range");
+    }
   } else if (kind === "checkin-create") {
     assertOnlyKeys(value, ["clientEventId", "label", "latitude", "longitude", "accuracyMeters", "capturedAt"], "request body");
     assertUuid(value.clientEventId, "clientEventId");

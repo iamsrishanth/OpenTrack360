@@ -1,0 +1,36 @@
+{
+  "provider": "Open-Meteo",
+  "attribution": "Weather data by Open-Meteo.com (CC BY 4.0)",
+  "serverTime": "2026-11-29T08:45:00Z",
+  "providerTimeZone": "Asia/Kolkata",
+  "utcOffsetSeconds": 19800,
+  "current": {
+    "observedAtLocal": "2026-11-29T14:15",
+    "temperatureC": 24.1,
+    "apparentTemperatureC": 25.3,
+    "relativeHumidityPercent": 62,
+    "isDay": true,
+    "precipitationMm": 0,
+    "rainMm": 0,
+    "weatherCode": 2,
+    "windSpeedKmh": 8.2,
+    "windDirectionDegrees": 210
+  },
+  "nextHours": [
+    { "timeLocal": "2026-11-29T15:00", "temperatureC": 24, "precipitationProbabilityPercent": 0, "weatherCode": 2 },
+    { "timeLocal": "2026-11-29T16:00", "temperatureC": 23, "precipitationProbabilityPercent": 0, "weatherCode": 2 },
+    { "timeLocal": "2026-11-29T17:00", "temperatureC": 22, "precipitationProbabilityPercent": 5, "weatherCode": 3 },
+    { "timeLocal": "2026-11-29T18:00", "temperatureC": 21, "precipitationProbabilityPercent": 5, "weatherCode": 3 },
+    { "timeLocal": "2026-11-29T19:00", "temperatureC": 20, "precipitationProbabilityPercent": 10, "weatherCode": 3 },
+    { "timeLocal": "2026-11-29T20:00", "temperatureC": 19, "precipitationProbabilityPercent": 10, "weatherCode": 3 }
+  ],
+  "today": {
+    "dateLocal": "2026-11-29",
+    "weatherCode": 2,
+    "minimumTemperatureC": 18,
+    "maximumTemperatureC": 28,
+    "sunriseLocal": "2026-11-29T06:20",
+    "sunsetLocal": "2026-11-29T17:48",
+    "uvIndexMax": 7.1
+  }
+}

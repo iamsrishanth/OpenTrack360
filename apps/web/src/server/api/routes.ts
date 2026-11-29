@@ -35,6 +35,9 @@ export function resolveApiRoute(segments: string[], method: string): RouteMatch 
   if (first === "locations" && second === "batch" && is(2)) {
     return m === "POST" ? route("uploadLocationBatch", m, "member", { body: "location-batch", status: 200 }) : missingMethod("POST");
   }
+  if (first === "weather" && second === "forecast" && is(2)) {
+    return m === "POST" ? route("getWeatherForecast", m, "member", { body: "weather-request", status: 200 }) : missingMethod("POST");
+  }
   if (first === "shares" && is(1)) {
     if (m === "GET") return route("listShares", m);
     if (m === "POST") return route("createShare", m, "member", { body: "share-create" });

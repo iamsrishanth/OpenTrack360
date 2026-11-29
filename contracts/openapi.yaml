@@ -21,6 +21,8 @@ tags:
     description: Caller-owned profile and privacy controls.
   - name: Location
     description: Authenticated, bounded location ingest.
+  - name: Weather
+    description: Coarse, attributed weather forecasts for authenticated lightweight Circle members.
   - name: Shares
     description: Sender-owned guest link creation and revocation.
   - name: Guest
@@ -315,6 +317,89 @@ paths:
                       code: SHARING_EPOCH_MISMATCH
                       message: Refresh the member profile and discard queued samples from an older sharing epoch.
                       requestId: 2c5a9f68-9bf3-45e3-8e0a-9f7efc9365a4
+  /weather/forecast:
+    post:
+      tags: [Weather]
+      operationId: getWeatherForecast
+      summary: Read current conditions and a short forecast for a lightweight Circle
+      description: >-
+        The authenticated caller must be an active member of the lightweight
+        Circle identified in the request. The server rounds coordinates to a
+        0.05-degree grid before contacting Open-Meteo, does not return the
+        coordinates, and caches the upstream forecast for 15 minutes. Requests
+        are limited to 20 per member per hour and 8,000 application-wide per
+        day, 4,000 per hour, and 480 per minute. This free provider is available
+        only for this personal non-commercial project; its terms allow fewer
+        than 10,000 daily calls and its service has no uptime guarantee. Open-Meteo
+        may log the rounded coordinates and provider URL. The Android client
+        must show location disclosure and CC BY 4.0 attribution before enabling
+        the weather UI.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WeatherForecastRequest' }
+            examples:
+              lightweightCircle:
+                value:
+                  circleId: 33333333-3333-4333-8333-333333333333
+                  latitude: 12.9716
+                  longitude: 77.5946
+      responses:
+        '200':
+          description: Current conditions and six hourly forecast points; all local times carry the returned IANA timezone.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherForecast' }
+              examples:
+                syntheticBengaluru:
+                  value:
+                    provider: Open-Meteo
+                    attribution: Weather data by Open-Meteo.com (CC BY 4.0)
+                    serverTime: '2026-11-29T08:45:00Z'
+                    providerTimeZone: Asia/Kolkata
+                    utcOffsetSeconds: 19800
+                    current:
+                      observedAtLocal: '2026-11-29T14:15'
+                      temperatureC: 24.1
+                      apparentTemperatureC: 25.3
+                      relativeHumidityPercent: 62
+                      isDay: true
+                      precipitationMm: 0
+                      rainMm: 0
+                      weatherCode: 2
+                      windSpeedKmh: 8.2
+                      windDirectionDegrees: 210
+                    nextHours:
+                      - { timeLocal: '2026-11-29T15:00', temperatureC: 24, precipitationProbabilityPercent: 0, weatherCode: 2 }
+                      - { timeLocal: '2026-11-29T16:00', temperatureC: 23, precipitationProbabilityPercent: 0, weatherCode: 2 }
+                      - { timeLocal: '2026-11-29T17:00', temperatureC: 22, precipitationProbabilityPercent: 5, weatherCode: 3 }
+                      - { timeLocal: '2026-11-29T18:00', temperatureC: 21, precipitationProbabilityPercent: 5, weatherCode: 3 }
+                      - { timeLocal: '2026-11-29T19:00', temperatureC: 20, precipitationProbabilityPercent: 10, weatherCode: 3 }
+                      - { timeLocal: '2026-11-29T20:00', temperatureC: 19, precipitationProbabilityPercent: 10, weatherCode: 3 }
+                    today:
+                      dateLocal: '2026-11-29'
+                      weatherCode: 2
+                      minimumTemperatureC: 18
+                      maximumTemperatureC: 28
+                      sunriseLocal: '2026-11-29T06:20'
+                      sunsetLocal: '2026-11-29T17:48'
+                      uvIndexMax: 7.1
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/GenericUnauthorized' }
+        '403':
+          description: Caller is not an active member of a lightweight Circle
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { error: { code: light_circle_required, message: Weather is available to active members of a lightweight Circle } }
+        '428': { $ref: '#/components/responses/PasswordRotationRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503':
+          description: Weather provider is unavailable or returned invalid data
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
   /shares:
     get:
       tags: [Shares]
@@ -2398,6 +2483,67 @@ components:
             properties:
               sampleId: { type: string, format: uuid }
               code: { type: string, enum: [out_of_order, too_old, future_timestamp, poor_accuracy, invalid_coordinate, after_share_end, account_disabled] }
+    WeatherForecastRequest:
+      type: object
+      additionalProperties: false
+      required: [circleId, latitude, longitude]
+      properties:
+        circleId: { type: string, format: uuid, description: Must identify an active lightweight Circle the caller belongs to. }
+        latitude: { type: number, minimum: -90, maximum: 90, description: Rounded server-side to a 0.05-degree grid before provider access. }
+        longitude: { type: number, minimum: -180, maximum: 180, description: Rounded server-side to a 0.05-degree grid before provider access. }
+    WeatherCurrent:
+      type: object
+      additionalProperties: false
+      required: [observedAtLocal, temperatureC, apparentTemperatureC, relativeHumidityPercent, isDay, precipitationMm, rainMm, weatherCode, windSpeedKmh, windDirectionDegrees]
+      properties:
+        observedAtLocal: { type: string, description: Provider observation wall time in providerTimeZone. }
+        temperatureC: { type: [number, 'null'] }
+        apparentTemperatureC: { type: [number, 'null'] }
+        relativeHumidityPercent: { type: [number, 'null'], minimum: 0, maximum: 100 }
+        isDay: { type: [boolean, 'null'] }
+        precipitationMm: { type: [number, 'null'], minimum: 0 }
+        rainMm: { type: [number, 'null'], minimum: 0 }
+        weatherCode: { type: [integer, 'null'], minimum: 0, maximum: 99, description: WMO weather interpretation code. }
+        windSpeedKmh: { type: [number, 'null'], minimum: 0 }
+        windDirectionDegrees: { type: [number, 'null'], minimum: 0, maximum: 360 }
+    WeatherForecastHour:
+      type: object
+      additionalProperties: false
+      required: [timeLocal, temperatureC, precipitationProbabilityPercent, weatherCode]
+      properties:
+        timeLocal: { type: string, description: Local wall time in providerTimeZone. }
+        temperatureC: { type: [number, 'null'] }
+        precipitationProbabilityPercent: { type: [number, 'null'], minimum: 0, maximum: 100 }
+        weatherCode: { type: [integer, 'null'], minimum: 0, maximum: 99 }
+    WeatherToday:
+      type: object
+      additionalProperties: false
+      required: [dateLocal, weatherCode, minimumTemperatureC, maximumTemperatureC, sunriseLocal, sunsetLocal, uvIndexMax]
+      properties:
+        dateLocal: { type: string, format: date }
+        weatherCode: { type: [integer, 'null'], minimum: 0, maximum: 99 }
+        minimumTemperatureC: { type: [number, 'null'] }
+        maximumTemperatureC: { type: [number, 'null'] }
+        sunriseLocal: { type: [string, 'null'], description: Local wall time in providerTimeZone. }
+        sunsetLocal: { type: [string, 'null'], description: Local wall time in providerTimeZone. }
+        uvIndexMax: { type: [number, 'null'], minimum: 0 }
+    WeatherForecast:
+      type: object
+      additionalProperties: false
+      required: [provider, attribution, serverTime, providerTimeZone, utcOffsetSeconds, current, nextHours, today]
+      properties:
+        provider: { type: string, const: Open-Meteo }
+        attribution: { type: string, const: Weather data by Open-Meteo.com (CC BY 4.0) }
+        serverTime: { type: string, format: date-time }
+        providerTimeZone: { type: string, maxLength: 64, description: IANA timezone for the local times in this response. }
+        utcOffsetSeconds: { type: integer, minimum: -50400, maximum: 50400 }
+        current: { $ref: '#/components/schemas/WeatherCurrent' }
+        nextHours:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items: { $ref: '#/components/schemas/WeatherForecastHour' }
+        today: { $ref: '#/components/schemas/WeatherToday' }
     CreateShareRequest:
       oneOf:
         - type: object
