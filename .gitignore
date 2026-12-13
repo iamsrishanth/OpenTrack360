@@ -14,3 +14,4 @@ supabase/.temp/
 *.log
 Thumbs.db
 desktop.ini
+*.mp4
